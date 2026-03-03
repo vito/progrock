@@ -94,6 +94,39 @@ func TestSingleCanceled(t *testing.T) {
 	testGolden(t, tape)
 }
 
+func TestStickyErrorVertices(t *testing.T) {
+	t.Run("sticky enabled (default)", func(t *testing.T) {
+		// Default behavior: errored vertices stick to the bottom
+		tape := progrock.NewTape()
+		recorder := progrock.NewRecorder(tape)
+
+		// Create vertices: a completes, b errors, c completes, d errors
+		recorder.Vertex("a", "vertex a").Done(nil)
+		runningVtx(recorder, "b", "vertex b").Done(fmt.Errorf("error in b"))
+		recorder.Vertex("c", "vertex c").Done(nil)
+		runningVtx(recorder, "d", "vertex d").Done(fmt.Errorf("error in d"))
+
+		// With sticky enabled, order should be: a, c (completed), then b, d (errored)
+		testGolden(t, tape)
+	})
+
+	t.Run("sticky disabled", func(t *testing.T) {
+		// When disabled: vertices render in chronological order
+		tape := progrock.NewTape()
+		tape.StickyErrorVertices(false)
+		recorder := progrock.NewRecorder(tape)
+
+		// Create vertices: a completes, b errors, c completes, d errors
+		recorder.Vertex("a", "vertex a").Done(nil)
+		runningVtx(recorder, "b", "vertex b").Done(fmt.Errorf("error in b"))
+		recorder.Vertex("c", "vertex c").Done(nil)
+		runningVtx(recorder, "d", "vertex d").Done(fmt.Errorf("error in d"))
+
+		// With sticky disabled, order should be chronological: a, b, c, d
+		testGolden(t, tape)
+	})
+}
+
 func TestSingleCompleted(t *testing.T) {
 	t.Run("no show all output", func(t *testing.T) {
 		tape := progrock.NewTape()
