@@ -77,6 +77,7 @@ type Tape struct {
 	RevealErroredVertices               bool // show errored vertexes no matter what
 	ShowCompletedLogs                   bool // show output even for completed vertexes
 	ShowEdgesBetweenVerticesInSameGroup bool // show edges between vertexes in the same group
+	IsStickyErrorVertices               bool // keep errored vertexes on screen even when they would otherwise scroll off
 
 	// output from messages and internal debugging
 	globalLogs  *ui.Vterm
@@ -109,6 +110,8 @@ func NewTape() *Tape {
 
 		// sane default before window size is known
 		ReasonableTermHeight: 10,
+
+		IsStickyErrorVertices: true,
 
 		ColorProfile: colorProfile,
 
@@ -530,6 +533,14 @@ func (tape *Tape) SetWindowSize(w, h int) {
 	tape.l.Unlock()
 }
 
+// StickyErrorVertices sets whether to keep errored vertexes on screen even when
+// they would otherwise scroll off.
+func (tape *Tape) StickyErrorVertices(sticky bool) {
+	tape.l.Lock()
+	defer tape.l.Unlock()
+	tape.IsStickyErrorVertices = sticky
+}
+
 var pulse = ui.FadeFrames
 
 func init() {
@@ -608,20 +619,30 @@ func (tape *Tape) renderZoomed(w io.Writer, u *UI, st *zoomState) error {
 func (tape *Tape) renderDAG(out *termenv.Output, u *UI) error {
 	b := tape.bouncer()
 
-	var completed []*Vertex
-	var runningAndFailed []*Vertex
+	var order []*Vertex
+	if tape.IsStickyErrorVertices {
+		var completed []*Vertex
+		var runningAndFailed []*Vertex
 
-	for _, dig := range tape.ChronologicalVertexIDs {
-		vtx := tape.Vertices[dig]
+		for _, dig := range tape.ChronologicalVertexIDs {
+			vtx := tape.Vertices[dig]
 
-		if vtx.Completed == nil || vtx.Error != nil {
-			runningAndFailed = append(runningAndFailed, vtx)
-		} else {
-			completed = append(completed, vtx)
+			if vtx.Completed == nil || vtx.Error != nil {
+				runningAndFailed = append(runningAndFailed, vtx)
+			} else {
+				completed = append(completed, vtx)
+			}
+		}
+
+		order = append(completed, runningAndFailed...)
+	} else {
+		// Just render in chronological order, which will naturally scroll completed
+		// (including errored vertexes) up and out of view.
+		for _, dig := range tape.ChronologicalVertexIDs {
+			order = append(order, tape.Vertices[dig])
 		}
 	}
 
-	order := append(completed, runningAndFailed...)
 	groups := progressGroups{}
 
 	for i, vtx := range order {
